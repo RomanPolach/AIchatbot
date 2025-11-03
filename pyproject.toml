@@ -1,0 +1,18 @@
+[project]
+name = "testapi"
+version = "0.1.0"
+description = "Add your description here"
+requires-python = ">=3.12"
+dependencies = [
+    "bcrypt>=5.0.0",
+    "email-validator>=2.3.0",
+    "fastapi>=0.121.0",
+    "gunicorn>=23.0.0",
+    "pydantic>=2.12.3",
+    "python-dotenv>=1.2.1",
+    "python-jose[cryptography]>=3.5.0",
+    "python-multipart>=0.0.20",
+    "supabase<2.23.0",
+    "typing-extensions>=4.12.0,<4.15.0",
+    "uvicorn[standard]>=0.38.0",
+]
