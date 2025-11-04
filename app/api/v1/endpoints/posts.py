@@ -16,6 +16,19 @@ async def get_posts(
     response = supabase.table("posts").select("*").execute()
     return response.data
 
+@router.get("/posts/user/{user_id}", response_model=List[Post])
+async def get_posts_by_user(
+    user_id: int,
+    current_user: dict = Depends(get_current_user),
+    supabase: Client = Depends(get_supabase)
+):
+    """Get all posts by specific user (protected - requires authentication)"""
+    response = supabase.table("posts")\
+        .select("*")\
+        .eq("user_id", user_id)\
+        .execute()
+    return response.data
+
 @router.post("/posts")
 async def create_post(
     title: str,
