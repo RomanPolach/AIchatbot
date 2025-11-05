@@ -149,10 +149,25 @@ async def _process_single_document(
     
     headings = detect_headings(pdf_bytes)
     
+    # Extract text page-by-page and track page boundaries
     full_text = ""
-    for page in doc:
-        full_text += page.get_text() + "\n"
+    page_boundaries = []  # List of (start_pos, end_pos, page_num)
+    
+    for page_num, page in enumerate(doc, start=1):
+        page_text = page.get_text() + "\n"
+        start_pos = len(full_text)
+        full_text += page_text
+        end_pos = len(full_text)
+        page_boundaries.append((start_pos, end_pos, page_num))
+    
     doc.close()
+    
+    def get_page_number(char_pos: int) -> int:
+        """Get page number for a given character position"""
+        for start, end, page_num in page_boundaries:
+            if start <= char_pos < end:
+                return page_num
+        return page_boundaries[-1][2] if page_boundaries else 1  # Default to last page
     
     text_splitter = RecursiveCharacterTextSplitter(
         chunk_size=1000,
@@ -173,6 +188,9 @@ async def _process_single_document(
         
         chunk_end_pos = chunk_start_pos + len(chunk)
         
+        # Get the page number where this chunk starts
+        page_number = get_page_number(chunk_start_pos)
+        
         chapter = None
         is_continued = True
         
@@ -188,6 +206,7 @@ async def _process_single_document(
         metadata = {
             "document_id": document_id,
             "file_name": file.filename,
+            "page_number": page_number,  # ADD PAGE NUMBER!
             "chunk_index": idx,
             "total_chunks": len(chunks),
             "char_count": len(chunk),

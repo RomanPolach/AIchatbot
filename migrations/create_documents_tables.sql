@@ -34,11 +34,12 @@ CREATE TABLE IF NOT EXISTS document_chunks (
 -- Create match_documents function for LangChain similarity search
 CREATE OR REPLACE FUNCTION match_documents (
   query_embedding vector(1536),
-  filter jsonb DEFAULT '{}'
+  match_count int DEFAULT 5
 ) RETURNS TABLE (
   id uuid,
   content text,
   metadata jsonb,
+  embedding vector(1536),
   similarity float
 )
 LANGUAGE plpgsql
@@ -50,10 +51,11 @@ BEGIN
     id,
     content,
     metadata,
+    embedding,
     1 - (document_chunks.embedding <=> query_embedding) AS similarity
   FROM document_chunks
-  WHERE metadata @> filter
-  ORDER BY document_chunks.embedding <=> query_embedding;
+  ORDER BY document_chunks.embedding <=> query_embedding
+  LIMIT match_count;
 END;
 $$;
 
