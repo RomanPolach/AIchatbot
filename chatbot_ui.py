@@ -3,6 +3,13 @@ import requests
 import json
 from typing import Dict, List, Optional
 import time
+import uuid
+import random
+import os
+from dotenv import load_dotenv
+
+# Load environment variables
+load_dotenv()
 
 # Configure page
 st.set_page_config(
@@ -12,8 +19,8 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# API Configuration
-API_BASE_URL = "https://roman-e2d0frgzbdg5ecf7.westeurope-01.azurewebsites.net"  # Your real Azure app URL
+# Get API base URL from environment
+API_BASE_URL = os.getenv("API_BASE_URL", "http://localhost:8000")
 
 def login(email: str, password: str) -> Optional[Dict]:
     """Login to the API and return token"""
@@ -61,6 +68,93 @@ def chat_with_agent(message: str, token: str, session_id: Optional[str] = None) 
                 return {"error": error_msg}
         return MockResponse(str(e))
 
+def get_user_documents(token: str) -> List[Dict]:
+    """Get list of user's uploaded documents"""
+    try:
+        response = requests.get(
+            f"{API_BASE_URL}/api/v1/documents",
+            headers={"Authorization": f"Bearer {token}"}
+        )
+        if response.status_code == 200:
+            return response.json()
+        else:
+            st.error(f"Failed to fetch documents: {response.status_code} - {response.text}")
+            return []
+    except Exception as e:
+        st.error(f"Error fetching documents: {str(e)}")
+        return []
+
+def delete_document(document_id: str, token: str) -> bool:
+    """Delete a document"""
+    try:
+        response = requests.delete(
+            f"{API_BASE_URL}/api/v1/documents/{document_id}",
+            headers={"Authorization": f"Bearer {token}"}
+        )
+        return response.status_code == 200
+    except Exception as e:
+        st.error(f"Error deleting document: {str(e)}")
+        return False
+
+def upload_document(file, token: str) -> Optional[Dict]:
+    """Upload a document"""
+    try:
+        files = {"file": (file.name, file.getvalue(), "application/pdf")}
+        response = requests.post(
+            f"{API_BASE_URL}/api/v1/documents/upload",
+            files=files,
+            headers={"Authorization": f"Bearer {token}"}
+        )
+        if response.status_code == 200:
+            return response.json()
+        else:
+            error_data = response.json() if response.headers.get('content-type', '').startswith('application/json') else {}
+            error_msg = error_data.get('detail', f"HTTP {response.status_code}: {response.text}")
+            st.error(f"Upload failed: {error_msg}")
+            return None
+    except Exception as e:
+        st.error(f"Upload error: {str(e)}")
+        return None
+
+def render_file_management(token: str):
+    """Render file management section in sidebar"""
+    with st.sidebar:
+        st.markdown("---")
+        st.subheader("📁 Document Management")
+        
+        # Upload section
+        with st.expander("📤 Upload Document", expanded=False):
+            uploaded_file = st.file_uploader(
+                "Choose PDF file",
+                type="pdf",
+                key="document_upload"
+            )
+            if uploaded_file and st.button("Upload", type="primary", key="upload_btn"):
+                with st.spinner("Uploading and processing..."):
+                    result = upload_document(uploaded_file, token)
+                    if result:
+                        st.success(f"✅ Uploaded: {result['file_name']}")
+                        st.rerun()
+        
+        st.markdown("")  # Add spacing
+        st.markdown("")  # Add more spacing
+        
+        # Documents list
+        documents = get_user_documents(token)
+        
+        if documents:
+            for doc in documents:
+                col1, col2 = st.columns([4, 1], vertical_alignment="center")
+                with col1:
+                    st.write(f"📄 {doc['file_name']}")
+                with col2:
+                    if st.button("🗑️", key=f"delete_{doc['id']}", help="Delete document"):
+                        if delete_document(doc['id'], token):
+                            st.success("Deleted!")
+                            st.rerun()
+        else:
+            st.info("No documents uploaded yet")
+
 def render_login_sidebar():
     """Render login form in sidebar"""
     with st.sidebar:
@@ -78,6 +172,9 @@ def render_login_sidebar():
                 if "messages" in st.session_state:
                     del st.session_state.messages
                 st.rerun()
+            
+            # Show file management after login
+            render_file_management(st.session_state.token)
             return True
         
         # Login form
@@ -111,7 +208,17 @@ def render_chat_interface():
     if "messages" not in st.session_state:
         st.session_state.messages = []
     if "session_id" not in st.session_state:
-        st.session_state.session_id = None
+        # Generate random unique session ID
+        st.session_state.session_id = str(uuid.uuid4())
+    
+    # Session ID configuration in sidebar
+    st.sidebar.markdown("---")
+    
+    # Generate new session button
+    if st.sidebar.button("Generate New Session"):
+        st.session_state.session_id = str(uuid.uuid4())
+        st.session_state.messages = []  # Clear chat for new session
+        st.rerun()
     
     # Display chat messages
     for message in st.session_state.messages:
@@ -155,10 +262,6 @@ def render_chat_interface():
                     except:
                         st.error("Invalid JSON response from API")
                         return
-                    
-                    # Store session_id for next requests
-                    if "session_id" in response_data:
-                        st.session_state.session_id = response_data["session_id"]
                     
                     # Handle actual response content
                     content = response_data.get("answer")  # Changed from 'content' to 'answer'

@@ -167,7 +167,7 @@ orjson==3.11.4
     #   langsmith
 ormsgpack==1.11.0
     # via langgraph-checkpoint
-packaging==25.0
+packaging==24.2
     # via
     #   deprecation
     #   gunicorn
@@ -313,3 +313,5 @@ yarl==1.22.0
     #   supabase-functions
 zstandard==0.25.0
     # via langsmith
+streamlit==1.40.1
+    # via testapi (pyproject.toml)

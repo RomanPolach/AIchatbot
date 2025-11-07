@@ -1,11 +1,8 @@
--- Update match_documents function to match LangChain SupabaseVectorStore expected signature
--- This fixes the "SyncRPCFilterRequestBuilder" error
-
-DROP FUNCTION IF EXISTS match_documents;
-
+-- Update match_documents function to support user filtering
 CREATE OR REPLACE FUNCTION match_documents (
   query_embedding vector(1536),
-  match_count int DEFAULT 5
+  match_count int DEFAULT 5,
+  user_id int4 DEFAULT NULL
 ) RETURNS TABLE (
   id uuid,
   content text,
@@ -19,12 +16,14 @@ AS $$
 BEGIN
   RETURN QUERY
   SELECT
-    id,
-    content,
-    metadata,
-    embedding,
+    document_chunks.id,
+    document_chunks.content,
+    document_chunks.metadata,
+    document_chunks.embedding,
     1 - (document_chunks.embedding <=> query_embedding) AS similarity
   FROM document_chunks
+  WHERE 
+    (user_id IS NULL OR (document_chunks.metadata->>'user_id') = user_id::text)
   ORDER BY document_chunks.embedding <=> query_embedding
   LIMIT match_count;
 END;

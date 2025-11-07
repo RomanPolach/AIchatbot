@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from supabase import Client
 from typing import List
+from pydantic import BaseModel
 import fitz
 import base64
 import uuid
@@ -16,6 +17,139 @@ from app.dependencies import get_current_user
 from app.db.supabase import get_supabase
 
 router = APIRouter()
+
+
+class DocumentListResponse(BaseModel):
+    documents: List[dict]
+
+
+@router.get("/list", response_model=DocumentListResponse)
+async def list_documents(
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    List all documents with their metadata.
+    Returns document IDs, filenames, and other metadata.
+    """
+    try:
+        supabase = get_supabase()
+        
+        # Query documents for current user only
+        response = supabase.table("documents") \
+            .select("id, file_name, storage_path, storage_url, total_pages, created_at") \
+            .eq("user_id", current_user["id"]) \
+            .order("created_at", desc=True) \
+            .execute()
+        
+        if not response.data:
+            return {"documents": []}
+        
+        return {"documents": response.data}
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error listing documents: {str(e)}")
+
+@router.get("/{document_id}/full")
+async def get_full_document(
+    document_id: str,
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    Get complete reconstructed document by assembling all chunks in order.
+    Returns the full text content with metadata.
+    """
+    try:
+        supabase = get_supabase()
+        
+        # Get document info (filter by current user)
+        doc_response = supabase.table("documents") \
+            .select("id, file_name, total_pages") \
+            .eq("id", document_id) \
+            .eq("user_id", current_user["id"]) \
+            .execute()
+        
+        if not doc_response.data:
+            raise HTTPException(status_code=404, detail="Document not found")
+        
+        document_info = doc_response.data[0]
+        
+        # Query all chunks for this document, ordered by metadata (filter by user)
+        chunks_response = supabase.table("document_chunks") \
+            .select("content, metadata") \
+            .eq("metadata->>document_id", document_id) \
+            .eq("user_id", current_user["id"]) \
+            .order("metadata->>page_number") \
+            .order("metadata->>chunk_index") \
+            .execute()
+        
+        if not chunks_response.data:
+            return {
+                "document_id": document_id,
+                "file_name": document_info["file_name"],
+                "total_pages": document_info["total_pages"],
+                "total_chunks": 0,
+                "content": "No content found for this document."
+            }
+        
+        # Group chunks by page and reconstruct
+        pages = {}
+        
+        for chunk in chunks_response.data:
+            metadata = chunk.get('metadata', {}) or {}
+            page_num = metadata.get('page_number', 0)
+            chunk_index = metadata.get('chunk_index', 0)
+            content = chunk.get('content', '')
+            chapter = metadata.get('chapter', 'N/A')
+            
+            # Group by page
+            if page_num not in pages:
+                pages[page_num] = []
+            pages[page_num].append({
+                'chunk_index': chunk_index,
+                'content': content,
+                'chapter': chapter
+            })
+        
+        # Reconstruct document content
+        content_parts = []
+        content_parts.append(f"=== DOCUMENT: {document_info['file_name']} ===\n")
+        content_parts.append(f"Document ID: {document_id}\n")
+        content_parts.append(f"Total Pages: {document_info['total_pages']}\n")
+        content_parts.append(f"Total Chunks: {len(chunks_response.data)}\n")
+        content_parts.append("=" * 50 + "\n")
+        
+        # Assemble pages in order
+        for page_num in sorted(pages.keys()):
+            content_parts.append(f"\n--- PAGE {page_num} ---\n")
+            
+            # Sort chunks by index and assemble
+            page_chunks = sorted(pages[page_num], key=lambda x: x['chunk_index'])
+            current_chapter = None
+            
+            for chunk in page_chunks:
+                chapter = chunk.get('chapter', 'N/A')
+                if chapter != current_chapter and chapter != 'N/A':
+                    content_parts.append(f"\nCHAPTER: {chapter}\n")
+                    current_chapter = chapter
+                
+                content_parts.append(chunk['content'])
+            
+            content_parts.append("\n")
+        
+        full_content = "".join(content_parts)
+        
+        return {
+            "document_id": document_id,
+            "file_name": document_info["file_name"],
+            "total_pages": document_info["total_pages"],
+            "total_chunks": len(chunks_response.data),
+            "content": full_content
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error retrieving full document: {str(e)}")
 
 
 def sanitize_filename(filename: str) -> str:
@@ -142,7 +276,8 @@ async def _process_single_document(
         page_data = {
             "document_id": document_id,
             "page_number": page_num + 1,
-            "base64_image": base64_image
+            "base64_image": base64_image,
+            "user_id": current_user["id"]
         }
         
         supabase.table("document_pages").insert(page_data).execute()

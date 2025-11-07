@@ -1,8 +1,9 @@
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import ToolMessage
 from langchain.tools.tool_node import ToolCallRequest
-from typing import Callable, Any, Dict
+from typing import Callable, Any, Dict, Union
 from app.db.supabase import get_supabase
+from app.db.user_scoped_supabase import UserScopedSupabase
 import json
 
 class ImageInjectionMiddleware(AgentMiddleware):
@@ -11,7 +12,7 @@ class ImageInjectionMiddleware(AgentMiddleware):
     actual base64 images from the database for multimodal LLM consumption.
     """
     
-    def __init__(self, supabase_client=None):
+    def __init__(self, supabase_client: Union[UserScopedSupabase, None] = None):
         super().__init__()
         self.supabase = supabase_client or get_supabase()
     
