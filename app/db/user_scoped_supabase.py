@@ -14,15 +14,9 @@ class UserScopedSupabase:
     
     def table(self, table_name: str):
         """
-        Return table query with automatic user_id filter for user-specific tables.
+        Return table query - user filtering must be applied manually in queries.
         """
-        query = self._client.table(table_name)
-        
-        # Automatically apply user_id filter to tables that have it
-        if table_name in ["documents", "document_chunks", "document_pages"]:
-            return query.eq("user_id", self._user_id)
-        
-        return query
+        return self._client.table(table_name)
     
     def rpc(self, function_name: str, params: Dict[str, Any]):
         """
@@ -30,7 +24,13 @@ class UserScopedSupabase:
         """
         # Add user_id to params if the function supports it
         if function_name == "match_documents":
-            params["user_id"] = self._user_id
+            # Use named parameters: query_embedding, user_id, match_count
+            new_params = {
+                "query_embedding": params["query_embedding"],
+                "user_id": self._user_id,
+                "match_count": params.get("match_count", 5)
+            }
+            params = new_params
         
         return self._client.rpc(function_name, params)
     

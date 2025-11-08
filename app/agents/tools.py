@@ -59,11 +59,25 @@ def vector_search_tool(query: str, numResults: int = 5) -> tuple[str, List[Dict[
         if not response.data:
             return "No relevant documents found for your query.", []
         
+        # Filter results by similarity threshold (0.9 = 90% similarity minimum - very strict)
+        similarity_threshold = 0.9
+        filtered_results = []
+        for doc in response.data:
+            similarity = doc['similarity']  # No fallback - see actual data
+            if similarity >= similarity_threshold:
+                filtered_results.append(doc)
+        
+        # If no results meet threshold, return empty
+        if not filtered_results:
+            # Show what similarities we got for debugging
+            similarities = [f"{doc['similarity']:.3f}" for doc in response.data]  # No fallback
+            return f"No relevant documents found for your query (no results met {similarity_threshold} similarity threshold. Got similarities: {', '.join(similarities)})", []
+        
         # Format the response with content and metadata
         content_parts = []
         artifacts = []
         
-        for doc in response.data:
+        for doc in filtered_results:
             # Get metadata safely
             metadata = doc.get('metadata', {}) or {}
             
@@ -71,12 +85,14 @@ def vector_search_tool(query: str, numResults: int = 5) -> tuple[str, List[Dict[
             content = doc.get('content', '')
             
             # Build content parts with metadata that LLM needs to call get_page_image_tool
+            similarity = doc['similarity']  # No fallback
             content_parts.append(
                 f"Source: {metadata.get('file_name', 'Unknown')} "
                 f"(Document ID: {metadata.get('document_id', 'Unknown')}, "
-                f"Page {metadata.get('page_number', '?')}, "
-                f"Chunk {metadata.get('chunk_index', '?')} of {metadata.get('total_chunks', '?')}, "
-                f"Chapter: {metadata.get('chapter', 'N/A')})\n"
+                f"Page {metadata.get('page_number', 'Unknown')}, "
+                f"Chunk {metadata.get('chunk_index', 'Unknown')} of {metadata.get('total_chunks', 'Unknown')}, "
+                f"Similarity: {similarity:.3f}, "
+                f"Chapter: {metadata.get('chapter', 'Unknown')})\n\n"
                 f"Content: {content}"
             )
             
@@ -87,7 +103,7 @@ def vector_search_tool(query: str, numResults: int = 5) -> tuple[str, List[Dict[
                 "char_count": metadata.get("char_count"),
                 "chapter": metadata.get("chapter"),
                 "user_id": metadata.get("user_id"),
-                "similarity": doc.get('similarity', 0.0)
+                "similarity": similarity  # No fallback
             }
             
             # Only include non-None values
@@ -126,10 +142,11 @@ def get_full_document_tool(document_id: str) -> str:
         # Get user-scoped Supabase client for automatic user filtering
         user_scoped_db = get_user_scoped_db()
         
-        # Get document info (automatically filtered by user_id)
+        # Get document info (explicitly filter by user_id)
         doc_response = user_scoped_db.table("documents") \
             .select("id, file_name, total_pages") \
             .eq("id", document_id) \
+            .eq("user_id", user_scoped_db._user_id) \
             .execute()
         
         if not doc_response.data:
@@ -137,10 +154,11 @@ def get_full_document_tool(document_id: str) -> str:
         
         document_info = doc_response.data[0]
         
-        # Query all chunks for this document, ordered by metadata (automatically filtered by user_id)
+        # Query all chunks for this document, ordered by metadata (explicitly filter by user_id)
         chunks_response = user_scoped_db.table("document_chunks") \
             .select("content, metadata") \
             .eq("metadata->>document_id", document_id) \
+            .eq("user_id", user_scoped_db._user_id) \
             .order("metadata->>page_number") \
             .order("metadata->>chunk_index") \
             .execute()
@@ -210,9 +228,10 @@ def list_documents_tool() -> str:
         # Get user-scoped Supabase client for automatic user filtering
         user_scoped_db = get_user_scoped_db()
         
-        # Query all documents (automatically filtered by user_id)
+        # Query all documents (explicitly filter by user_id)
         response = user_scoped_db.table("documents") \
             .select("id, file_name, storage_path, storage_url, total_pages, created_at") \
+            .eq("user_id", user_scoped_db._user_id) \
             .order("created_at", desc=True) \
             .execute()
         

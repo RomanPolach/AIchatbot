@@ -1,10 +1,11 @@
 #!/usr/bin/env pwsh
 
-# Streamlit Auto-Restart Script
-# This script will stop any running Streamlit processes, restart the API server, and launch Streamlit
+# LOCAL DEVELOPMENT Restart Script
+# This script restarts LOCAL FastAPI + Streamlit services only
+# For Azure deployment, use: deploy_to_azure.ps1
 
-Write-Host "[RESTART] Streamlit Auto-Restart Script" -ForegroundColor Cyan
-Write-Host "=================================" -ForegroundColor Cyan
+Write-Host "[LOCAL] Local Development Restart Script" -ForegroundColor Cyan
+Write-Host "========================================" -ForegroundColor Cyan
 
 # Function to stop processes on specific ports
 function Stop-ProcessOnPort {
