@@ -2,6 +2,8 @@ from fastapi import HTTPException, status
 from supabase import Client
 from app.schemas.user import UserRegister, UserLogin
 from app.core.security import hash_password, verify_password, create_access_token
+from app.core.email import send_verification_email
+import uuid
 
 def register_user(user_data: UserRegister, supabase: Client):
     """Register a new user"""
@@ -14,12 +16,14 @@ def register_user(user_data: UserRegister, supabase: Client):
         )
     
     hashed_password = hash_password(user_data.password)
+    verification_token = str(uuid.uuid4())
     
     new_user = {
         "email": user_data.email,
         "hashed_password": hashed_password,
         "full_name": user_data.full_name,
-        "is_active": True
+        "is_active": False,
+        "verification_token": verification_token
     }
     
     response = supabase.table("users").insert(new_user).execute()
@@ -30,7 +34,37 @@ def register_user(user_data: UserRegister, supabase: Client):
             detail="Failed to create user"
         )
     
+    # Send verification email
+    send_verification_email(user_data.email, verification_token)
+    
     return response.data[0]
+
+def verify_email(token: str, supabase: Client):
+    """Verify user email with token"""
+    # Find user with this token
+    response = supabase.table("users").select("*").eq("verification_token", token).execute()
+    
+    if not response.data:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid verification token"
+        )
+        
+    user = response.data[0]
+    
+    # Update user to active and clear token
+    update_response = supabase.table("users").update({
+        "is_active": True,
+        "verification_token": None
+    }).eq("id", user["id"]).execute()
+    
+    if not update_response.data:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to verify email"
+        )
+        
+    return {"message": "Email verified successfully"}
 
 def login_user(credentials: UserLogin, supabase: Client):
     """Login user and return access token"""

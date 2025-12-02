@@ -12,6 +12,11 @@ async def register(user_data: UserRegister, supabase: Client = Depends(get_supab
     """Register a new user"""
     return auth_service.register_user(user_data, supabase)
 
+@router.get("/verify")
+async def verify(token: str, supabase: Client = Depends(get_supabase)):
+    """Verify email address"""
+    return auth_service.verify_email(token, supabase)
+
 @router.post("/login", response_model=Token)
 async def login(credentials: UserLogin, supabase: Client = Depends(get_supabase)):
     """Login and get access token"""

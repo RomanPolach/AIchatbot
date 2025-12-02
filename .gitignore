@@ -1,0 +1,60 @@
+# Environment variables (CRITICAL - contains API keys)
+.env
+.env.local
+.env.*.local
+
+# Documentation with sensitive info
+AZURE_SUPABASE.md
+AZURE_SUPABASE_SHIT.md
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+ENV/
+env/
+*.egg-info/
+dist/
+build/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Logs
+logs/
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Node.js (chatbot-nextjs)
+chatbot-nextjs/node_modules/
+chatbot-nextjs/.next/
+chatbot-nextjs/.env.local
+
+# Generated files
+generated_client/
+uv.lock
+
+# Test/debug scripts (may contain hardcoded values)
+check_*.py
+debug_*.py
+inspect_*.py
+test_*.py
+fix_*.py
+
+# Deployment scripts (may contain sensitive paths)
+deploy_to_azure.ps1
+*.ps1
+
+# Windsurf
+.windsurf/

@@ -1,5 +1,4 @@
 import streamlit as st
-import requests
 import json
 from typing import Dict, List, Optional
 import time
@@ -8,12 +7,21 @@ import random
 import os
 from dotenv import load_dotenv
 
+# Import the installed generated client
+from document_api import Configuration, ApiClient
+from document_api.api.authentication_api import AuthenticationApi
+from document_api.api.chat_api import ChatApi
+from document_api.api.documents_api import DocumentsApi
+from document_api.api.database_api import DatabaseApi
+from document_api.models.user_login import UserLogin
+from document_api.models.chat_request import ChatRequest
+
 # Load environment variables
 load_dotenv()
 
 # Configure page
 st.set_page_config(
-    page_title="Document RAG Chatbot",
+    page_title="AI Document Assistant",
     page_icon="🤖",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -22,38 +30,45 @@ st.set_page_config(
 # Get API base URL from environment
 API_BASE_URL = os.getenv("API_BASE_URL", "http://localhost:8000")
 
+# Initialize API client based on session state
+# If user is logged in, use authenticated client; otherwise use unauthenticated
+config = Configuration()
+config.host = API_BASE_URL
+
+# Check if we have a token in session state and set it
+if 'token' in st.session_state and st.session_state.token:
+    config.access_token = st.session_state.token
+
+api_client = ApiClient(configuration=config)
+
+# Initialize API classes (will be authenticated if token exists)
+auth_api = AuthenticationApi(api_client)
+chat_api = ChatApi(api_client)
+docs_api = DocumentsApi(api_client)
+database_api = DatabaseApi(api_client)
+
 def login(email: str, password: str) -> Optional[Dict]:
-    """Login to the API and return token"""
+    """Authenticate user and return access token"""
     try:
-        response = requests.post(
-            f"{API_BASE_URL}/api/v1/login",
-            json={"email": email, "password": password}
-        )
-        if response.status_code == 200:
-            return response.json()
-        else:
-            # Show actual error from API
-            error_data = response.json() if response.headers.get('content-type', '').startswith('application/json') else {}
-            error_msg = error_data.get('detail', f"HTTP {response.status_code}: {response.text}")
-            st.error(f"Login failed: {error_msg}")
-            return None
+        login_data = UserLogin(email=email, password=password)
+        token_response = auth_api.login_api_v1_login_post(login_data)
+        
+        # Store token in session state so it persists across Streamlit reruns
+        st.session_state.token = token_response.access_token
+        
+        return {
+            "access_token": token_response.access_token,
+            "token_type": token_response.token_type
+        }
     except Exception as e:
         st.error(f"Login failed: {str(e)}")
         return None
 
-def chat_with_agent(message: str, token: str, session_id: Optional[str] = None) -> requests.Response:
-    """Send message to RAG agent"""
+def chat_with_agent(message: str, token: str, session_id: Optional[str] = None):
+    """Send message to AI assistant for document analysis"""
     try:
-        payload = {"query": message}
-        if session_id:
-            payload["session_id"] = session_id
-        
-        response = requests.post(
-            f"{API_BASE_URL}/api/v1/chat",
-            json=payload,
-            headers={"Authorization": f"Bearer {token}"}
-        )
-        return response
+        chat_request = ChatRequest(query=message, session_id=session_id)
+        return chat_api.chat_with_agent_api_v1_chat_post(chat_request)
     except Exception as e:
         st.error(f"Chat failed: {str(e)}")
         # Return a mock response with error
@@ -68,62 +83,48 @@ def chat_with_agent(message: str, token: str, session_id: Optional[str] = None) 
                 return {"error": error_msg}
         return MockResponse(str(e))
 
-def get_user_documents(token: str) -> List[Dict]:
-    """Get list of user's uploaded documents"""
+def get_user_documents(token: str):
+    """Retrieve user's uploaded document library"""
     try:
-        response = requests.get(
-            f"{API_BASE_URL}/api/v1/documents",
-            headers={"Authorization": f"Bearer {token}"}
-        )
-        if response.status_code == 200:
-            return response.json()
-        else:
-            st.error(f"Failed to fetch documents: {response.status_code} - {response.text}")
-            return []
+        return docs_api.get_documents_api_v1_documents_get()
     except Exception as e:
         st.error(f"Error fetching documents: {str(e)}")
         return []
 
-def delete_document(document_id: str, token: str) -> bool:
-    """Delete a document"""
+def get_database_tables(token: str):
+    """Fetch accessible database schema information"""
     try:
-        response = requests.delete(
-            f"{API_BASE_URL}/api/v1/documents/{document_id}",
-            headers={"Authorization": f"Bearer {token}"}
-        )
-        return response.status_code == 200
+        return database_api.get_available_tables_api_v1_database_tables_get()
+    except Exception as e:
+        st.error(f"Error fetching database tables: {str(e)}")
+        return []
+
+def delete_document(document_id: str, token: str) -> bool:
+    """Remove document from user's library"""
+    try:
+        docs_api.delete_document_api_v1_documents_document_id_delete(document_id)
+        return True
     except Exception as e:
         st.error(f"Error deleting document: {str(e)}")
         return False
 
-def upload_document(file, token: str) -> Optional[Dict]:
-    """Upload a document"""
+def upload_document(file, token: str):
+    """Upload and process PDF document for AI analysis"""
     try:
-        files = {"file": (file.name, file.getvalue(), "application/pdf")}
-        response = requests.post(
-            f"{API_BASE_URL}/api/v1/documents/upload",
-            files=files,
-            headers={"Authorization": f"Bearer {token}"}
-        )
-        if response.status_code == 200:
-            return response.json()
-        else:
-            error_data = response.json() if response.headers.get('content-type', '').startswith('application/json') else {}
-            error_msg = error_data.get('detail', f"HTTP {response.status_code}: {response.text}")
-            st.error(f"Upload failed: {error_msg}")
-            return None
+        file_content = file.getvalue()
+        return docs_api.upload_document_api_v1_documents_upload_post(file=(file.name, file_content, "application/pdf"))
     except Exception as e:
         st.error(f"Upload error: {str(e)}")
         return None
 
 def render_file_management(token: str):
-    """Render file management section in sidebar"""
+    """Render document library and database explorer in sidebar"""
     with st.sidebar:
         st.markdown("---")
-        st.subheader("📁 Document Management")
+        st.subheader("📚 Document Library")
         
         # Upload section
-        with st.expander("📤 Upload Document", expanded=False):
+        with st.expander("📤 Upload PDF for Analysis", expanded=False):
             uploaded_file = st.file_uploader(
                 "Choose PDF file",
                 type="pdf",
@@ -133,30 +134,51 @@ def render_file_management(token: str):
                 with st.spinner("Uploading and processing..."):
                     result = upload_document(uploaded_file, token)
                     if result:
-                        st.success(f"✅ Uploaded: {result['file_name']}")
+                        st.success(f"✅ Uploaded: {result.file_name}")
                         st.rerun()
         
         st.markdown("")  # Add spacing
         st.markdown("")  # Add more spacing
         
         # Documents list
+        st.markdown("**📄 Your Documents:**")
         documents = get_user_documents(token)
         
         if documents:
             for doc in documents:
                 col1, col2 = st.columns([4, 1], vertical_alignment="center")
                 with col1:
-                    st.write(f"📄 {doc['file_name']}")
+                    st.write(f"📄 {doc.file_name}")
                 with col2:
-                    if st.button("🗑️", key=f"delete_{doc['id']}", help="Delete document"):
-                        if delete_document(doc['id'], token):
+                    if st.button("🗑️", key=f"delete_{doc.id}", help="Delete document"):
+                        if delete_document(doc.id, token):
                             st.success("Deleted!")
                             st.rerun()
         else:
             st.info("No documents uploaded yet")
+        
+        # Database explorer section
+        st.markdown("---")
+        st.subheader("🗃️ Database Explorer")
+        
+        with st.expander("📋 Schema Information", expanded=False):
+            tables = get_database_tables(token)
+            
+            if tables:
+                for table in tables:
+                    with st.expander(f"🔧 {table['name']}", expanded=False):
+                        st.markdown(f"**Description:** {table['description']}")
+                        st.markdown("**Columns:**")
+                        if table['columns']:
+                            for col in table['columns']:
+                                st.write(f"• `{col}`")
+                        else:
+                            st.write("No columns accessible")
+            else:
+                st.info("No database tables accessible")
 
 def render_login_sidebar():
-    """Render login form in sidebar"""
+    """Render authentication panel with user dashboard"""
     with st.sidebar:
         st.title("🔐 Login")
         
@@ -200,9 +222,9 @@ def render_login_sidebar():
         return False
 
 def render_chat_interface():
-    """Render the main chat interface"""
-    st.title("🤖 Document RAG Chatbot")
-    st.markdown("Ask questions about your uploaded documents!")
+    """Render AI assistant interface with multimodal support"""
+    st.title("🤖 AI Document Assistant")
+    st.markdown("Chat with your documents using AI - get answers, see relevant pages, and explore your data!")
     
     # Initialize chat history and session
     if "messages" not in st.session_state:
@@ -237,7 +259,7 @@ def render_chat_interface():
                 st.markdown(message["content"])
     
     # Chat input
-    if prompt := st.chat_input("Ask about your documents..."):
+    if prompt := st.chat_input("Ask about your documents or database..."):
         # Add user message
         st.session_state.messages.append({"role": "user", "content": prompt})
         with st.chat_message("user"):
@@ -246,25 +268,11 @@ def render_chat_interface():
         # Get assistant response
         with st.chat_message("assistant"):
             with st.spinner("Thinking..."):
-                response = chat_with_agent(prompt, st.session_state.token, st.session_state.session_id)
-                
-                if response.status_code >= 400:
-                    try:
-                        error_data = response.json()
-                        error_msg = error_data.get('detail', response.text)
-                    except:
-                        error_msg = response.text
-                    st.error(f"API Error {response.status_code}: {error_msg}")
-                else:
-                    # Parse JSON response
-                    try:
-                        response_data = response.json()
-                    except:
-                        st.error("Invalid JSON response from API")
-                        return
+                try:
+                    response = chat_with_agent(prompt, st.session_state.token, st.session_state.session_id)
                     
-                    # Handle actual response content
-                    content = response_data.get("answer")  # Changed from 'content' to 'answer'
+                    # Handle actual response content from generated client
+                    content = response.answer  # Generated client returns .answer property
                     
                     if not content:
                         st.error("Empty response from API")
@@ -281,9 +289,12 @@ def render_chat_interface():
                         
                         # Add to chat history
                         st.session_state.messages.append({"role": "assistant", "content": content})
+                        
+                except Exception as e:
+                    st.error(f"Chat failed: {str(e)}")
 
 def main():
-    """Main application"""
+    """Main application entry point"""
     # Render login sidebar
     is_logged_in = render_login_sidebar()
     
@@ -293,15 +304,16 @@ def main():
     else:
         # Show welcome page
         st.markdown("""
-        # 🤖 Document RAG Chatbot
+        # 🤖 AI Document Assistant
         
-        Please login to start chatting with your documents.
+        Please login to access your intelligent document analysis workspace.
         
-        ## Features:
-        - 📚 Search through your uploaded documents
-        - 🖼️ View relevant document pages
-        - 🧠 AI-powered answers with context
-        - 🔍 Semantic search capabilities
+        ## Capabilities:
+        - 📚 Upload and manage your document library
+        - 🤖 AI-powered document analysis and Q&A
+        - 🖼️ View relevant document pages with answers
+        - 🗃️ Ask questions about your database
+        - 🧠 Context-aware responses with citations
         
         **Login using the sidebar to get started!**
         """)

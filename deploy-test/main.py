@@ -38,7 +38,7 @@ async def global_exception_handler(request: Request, exc: Exception):
 @app.get("/")
 async def root():
     """Health check endpoint"""
-    return {"message": "Dummy API is running!"}
+    return {"message": "Document chatbot API is running!"}
 
 # Include API v1 router
 app.include_router(api_router, prefix="/api/v1")
