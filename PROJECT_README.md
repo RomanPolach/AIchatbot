@@ -4,6 +4,16 @@ A full-stack application combining a **FastAPI backend** with a **Next.js chatbo
 
 ---
 
+## Screenshots
+
+### Login Page
+![Login Page](screen2.png)
+
+### Chat Interface
+![Chat Interface](screen1.png)
+
+---
+
 ## Table of Contents
 
 - [Overview](#overview)
