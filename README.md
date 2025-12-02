@@ -235,41 +235,6 @@ Located in `app/agents/system_prompts.py`:
 |--------|----------|-------------|
 | GET | `/api/v1/database/tables` | Get accessible database tables |
 
----
-
-## Database Schema
-
-### `documents`
-Stores document metadata.
-```
-- id (UUID, PK)
-- file_name (text)
-- storage_path (text)
-- storage_url (text)
-- total_pages (integer)
-- user_id (UUID, FK)
-- created_at (timestamp)
-```
-
-### `document_pages`
-Stores rendered page images.
-```
-- id (UUID, PK)
-- document_id (UUID, FK)
-- page_number (integer)
-- base64_image (text)
-- user_id (UUID, FK)
-```
-
-### `document_chunks`
-Stores text chunks with vector embeddings.
-```
-- id (UUID, PK)
-- content (text)
-- metadata (JSONB) - includes document_id, page_number, chunk_index, chapter
-- embedding (vector)
-- user_id (UUID, FK)
-```
 
 ### Vector Search Function
 `match_documents(query_embedding, user_id, match_count)` - RPC function for similarity search with user filtering.
